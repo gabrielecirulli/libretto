@@ -6,9 +6,10 @@
  * a CLI process.
  */
 
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import type { LoggerApi } from "../../shared/logger/index.js";
 import { VercelAiAnalyzer } from "../../shared/analyzer/index.js";
+import { HandoffAnalyzer } from "../../shared/analyzer/handoff-analyzer.js";
 import { resolveModel } from "./resolve-model.js";
 import {
   InterpretResultSchema,
@@ -20,6 +21,10 @@ import {
 } from "./snapshot-analyzer.js";
 import { readSnapshotModel } from "./config.js";
 import { resolveSnapshotApiModelOrThrow } from "./ai-model.js";
+import { getSessionAnalysisDir } from "./context.js";
+
+const HANDOFF_DEFAULT_MODEL = "anthropic/claude-sonnet-4-6";
+const HANDOFF_SNAPSHOT_SUBAGENT = "libretto-snapshot-analyzer";
 
 export async function runApiInterpret(
   args: InterpretArgs,
@@ -80,6 +85,10 @@ export async function runApiInterpret(
     answer: parsed.answer.slice(0, 200),
   });
 
+  printInterpretResult(parsed);
+}
+
+function printInterpretResult(parsed: InterpretResult): void {
   console.log("");
   console.log("Analysis:");
   console.log(parsed.answer);
@@ -94,4 +103,63 @@ export async function runApiInterpret(
     console.log("");
     console.log(`Notes: ${parsed.notes.trim()}`);
   }
+}
+
+/**
+ * Snapshot analysis driven by a parent coding agent via the handoff
+ * protocol. Instead of calling an LLM in-process, this writes the prompt,
+ * screenshot, and schema to a scratch directory under
+ * `.libretto/sessions/<session>/analysis/<jobId>/`, emits a
+ * `needs-analysis` JSON payload to stdout, and blocks until the parent
+ * agent runs `npx libretto analyze-complete --job-id <id>`.
+ */
+export async function runHandoffInterpret(
+  args: InterpretArgs,
+  logger: LoggerApi,
+): Promise<void> {
+  logger.info("handoff-interpret-start", {
+    objective: args.objective,
+    pngPath: args.pngPath,
+    htmlPath: args.htmlPath,
+    condensedHtmlPath: args.condensedHtmlPath,
+    subagent: HANDOFF_SNAPSHOT_SUBAGENT,
+  });
+
+  const fullHtmlContent = readFileSync(args.htmlPath, "utf-8");
+  const condensedHtmlContent = readFileSync(args.condensedHtmlPath, "utf-8");
+
+  const promptSelection = buildInlinePromptSelection(
+    args,
+    fullHtmlContent,
+    condensedHtmlContent,
+    HANDOFF_DEFAULT_MODEL,
+  );
+
+  const imageBase64 = readFileAsBase64(args.pngPath);
+  const imageMimeType = getMimeType(args.pngPath);
+  const imageBytes = Buffer.from(imageBase64, "base64");
+
+  const analysisRoot = getSessionAnalysisDir(args.session);
+  mkdirSync(analysisRoot, { recursive: true });
+
+  const analyzer = new HandoffAnalyzer({
+    analysisRoot,
+    subagents: {
+      snapshot: HANDOFF_SNAPSHOT_SUBAGENT,
+    },
+  });
+
+  const parsed = await analyzer.analyze({
+    prompt: promptSelection.prompt,
+    images: [{ bytes: imageBytes, mediaType: imageMimeType }],
+    schema: InterpretResultSchema,
+    intent: "snapshot",
+  });
+
+  logger.info("handoff-interpret-success", {
+    selectorCount: parsed.selectors.length,
+    answer: parsed.answer.slice(0, 200),
+  });
+
+  printInterpretResult(parsed);
 }

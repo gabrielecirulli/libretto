@@ -31,10 +31,15 @@ export {
 // Analyzer
 export {
   VercelAiAnalyzer,
+  HandoffAnalyzer,
   coerceAnalyzer,
   type Analyzer,
   type AnalyzerRequest,
   type AnalyzerImage,
+  type AnalyzerIntent,
+  type HandoffAnalyzerOptions,
+  type HandoffPayload,
+  type HandoffSubagentMap,
 } from "./shared/analyzer/index.js";
 
 // Recovery
