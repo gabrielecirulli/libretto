@@ -11,9 +11,14 @@ import {
 } from "../core/snapshot-analyzer.js";
 import { SimpleCLI } from "../framework/simple-cli.js";
 import { pageOption, sessionOption, withRequiredSession } from "./shared.js";
-import { runApiInterpret } from "../core/api-snapshot-analyzer.js";
+import {
+  runApiInterpret,
+  runHandoffInterpret,
+} from "../core/api-snapshot-analyzer.js";
 import { readSnapshotModel } from "../core/config.js";
 import { resolveSnapshotApiModelOrThrow } from "../core/ai-model.js";
+
+type SnapshotAnalyzerStrategy = "api" | "handoff";
 
 const FALLBACK_SNAPSHOT_VIEWPORT = { width: 1280, height: 800 } as const;
 
@@ -252,12 +257,15 @@ async function runSnapshot(
   pageId: string | undefined,
   objective: string,
   context: string,
+  strategy: SnapshotAnalyzerStrategy,
 ): Promise<void> {
   const normalizedObjective = objective.trim();
   const normalizedContext = context.trim();
 
   const snapshotModel = readSnapshotModel();
-  resolveSnapshotApiModelOrThrow(snapshotModel);
+  if (strategy === "api") {
+    resolveSnapshotApiModelOrThrow(snapshotModel);
+  }
 
   const { pngPath, htmlPath, condensedHtmlPath } = await captureScreenshot(
     session,
@@ -279,11 +287,17 @@ async function runSnapshot(
     condensedHtmlPath,
   };
 
-  // Analysis uses direct API calls via the Vercel AI SDK (see api-snapshot-analyzer.ts).
-  // The legacy CLI-agent path (spawning codex/claude/gemini as a subprocess) is preserved
-  // in snapshot-analyzer.ts — to switch back, replace this call with:
-  //   await runInterpret(interpretArgs, logger);
-  await runApiInterpret(interpretArgs, logger, snapshotModel);
+  // Analysis defaults to direct API calls via the Vercel AI SDK (see
+  // api-snapshot-analyzer.ts). The handoff path delegates to a parent
+  // coding agent's subagent through the NEEDS_ANALYSIS protocol. The
+  // legacy CLI-agent path (spawning codex/claude/gemini as a subprocess)
+  // is preserved in snapshot-analyzer.ts — to switch back, replace this
+  // call with: await runInterpret(interpretArgs, logger);
+  if (strategy === "handoff") {
+    await runHandoffInterpret(interpretArgs, logger);
+  } else {
+    await runApiInterpret(interpretArgs, logger, snapshotModel);
+  }
 }
 
 export const snapshotInput = SimpleCLI.input({
@@ -293,6 +307,9 @@ export const snapshotInput = SimpleCLI.input({
     page: pageOption(),
     objective: SimpleCLI.option(z.string()),
     context: SimpleCLI.option(z.string()),
+    analyzer: SimpleCLI.option(z.enum(["api", "handoff"]).optional(), {
+      help: 'Analysis backend: "api" (default) or "handoff" (delegate to parent coding agent)',
+    }),
   },
 });
 
@@ -302,11 +319,13 @@ export const snapshotCommand = SimpleCLI.command({
   .input(snapshotInput)
   .use(withRequiredSession())
   .handle(async ({ input, ctx }) => {
+    const strategy: SnapshotAnalyzerStrategy = input.analyzer ?? "api";
     await runSnapshot(
       ctx.session,
       ctx.logger,
       input.page,
       input.objective,
       input.context,
+      strategy,
     );
   });

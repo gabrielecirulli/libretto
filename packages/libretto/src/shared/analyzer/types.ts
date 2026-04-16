@@ -11,6 +11,12 @@
 
 import type { z } from "zod";
 
+export type AnalyzerIntent =
+  | "snapshot"
+  | "recovery"
+  | "error-detect"
+  | "extract";
+
 export type AnalyzerImage = {
   /** Raw image bytes. */
   bytes: Buffer;
@@ -32,6 +38,17 @@ export type AnalyzerRequest<T extends z.ZodType> = {
    * that delegate to a subagent whose sampling is controlled elsewhere).
    */
   temperature?: number;
+  /**
+   * Optional intent hint. Analyzers that route based on call site
+   * (e.g. picking a specific subagent for snapshot vs recovery) can use
+   * this. In-process analyzers ignore it.
+   */
+  intent?: AnalyzerIntent;
+  /**
+   * Optional stable job identifier. When omitted, analyzers that need one
+   * (e.g. {@link HandoffAnalyzer}) generate it themselves.
+   */
+  jobId?: string;
 };
 
 export interface Analyzer {

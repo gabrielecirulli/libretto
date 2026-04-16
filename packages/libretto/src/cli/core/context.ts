@@ -49,6 +49,17 @@ export function getSessionSnapshotRunDir(
   return join(getSessionSnapshotsDir(session), snapshotRunId);
 }
 
+export function getSessionAnalysisDir(session: string): string {
+  return join(getSessionDir(session), "analysis");
+}
+
+export function getSessionAnalysisJobDir(
+  session: string,
+  jobId: string,
+): string {
+  return join(getSessionAnalysisDir(session), jobId);
+}
+
 export function ensureLibrettoSetup(): void {
   mkdirSync(LIBRETTO_CONFIG_DIR, { recursive: true });
   mkdirSync(LIBRETTO_SESSIONS_DIR, { recursive: true });
