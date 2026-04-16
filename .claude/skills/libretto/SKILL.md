@@ -233,6 +233,25 @@ Assistant: I found the issue. I'll patch the workflow code, then rerun `npx libr
 </example>
 ```
 
+## Handoff Protocol for Analysis
+
+When a Libretto command prints a JSON object with `"status": "needs-analysis"`, Libretto is delegating the LLM step to you. Follow this protocol exactly:
+
+1. Read the `subagent` field. It names a bundled subagent that Libretto installed alongside this skill (for example, `libretto-snapshot-analyzer`).
+2. Invoke that subagent. In Claude Code, use the Task tool with the subagent name. In Codex, spawn the agent by name. Pass ONLY the file paths from the `files` block. NEVER inline the PNG, DOM, prompt, or schema content into your invocation — that defeats the point of the handoff.
+3. Wait for the subagent to return. It writes its structured result to `files.resultTarget` and returns only a short summary line to you.
+4. Run the continuation command exactly as specified in the `continuation` field, with the `args` unchanged. For example: `npx libretto analyze-complete --job-id j-abc123`.
+5. The continuation command prints the validated analysis. Use that as the observation for the next step.
+
+If the subagent fails or the continuation command reports a schema error, rerun with `--retry` before trying anything else.
+
+Hard rules:
+- Do NOT attach the PNG, DOM, or full prompt to your own conversation. The whole point of the handoff is to keep your context clean.
+- Do NOT run another Libretto command (or anything else) between the subagent invocation and `analyze-complete` — you will lose the job correlation.
+- Do NOT guess the result yourself. Always delegate and then consume the `analyze-complete` output.
+
+Read `references/handoff-protocol.md` for the full file layout, payload schema, and debugging tips.
+
 ## References
 
 - Read `references/configuration-file-reference.md` when you need to inspect or change `.libretto/config.json` for snapshot model selection or viewport defaults.
@@ -241,3 +260,4 @@ Assistant: I found the issue. I'll patch the workflow code, then rerun `npx libr
 - Read `references/auth-profiles.md` when auth-profile behavior is relevant.
 - Read `references/pages-and-page-targeting.md` when a session has multiple open pages or you need `--page`.
 - Read `references/action-logs.md` for full action log field descriptions and user-vs-agent event semantics.
+- Read `references/handoff-protocol.md` when a Libretto command emits a `needs-analysis` JSON payload and you need the full protocol details.

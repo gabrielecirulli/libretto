@@ -1,0 +1,9 @@
+{
+  "name": "libretto",
+  "description": "Browser automation CLI for building, maintaining, and running browser automation workflows by inspecting live pages and prototyping interactions. Bundles the interactive `libretto` skill, the `libretto-readonly` diagnosis skill, and the analysis subagents that power the NEEDS_ANALYSIS handoff protocol.",
+  "version": "0.6.7",
+  "homepage": "https://libretto.sh",
+  "repository": "https://github.com/saffron-health/libretto",
+  "author": "saffron-health",
+  "license": "MIT"
+}
