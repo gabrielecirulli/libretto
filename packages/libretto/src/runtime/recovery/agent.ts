@@ -3,7 +3,8 @@ import {
   type MinimalLogger,
   defaultLogger,
 } from "../../shared/logger/logger.js";
-import { generateObject, type LanguageModel } from "ai";
+import type { LanguageModel } from "ai";
+import { VercelAiAnalyzer } from "../../shared/analyzer/index.js";
 
 type BrowserAction =
   | { type: "click"; x: number; y: number; button?: string }
@@ -196,11 +197,12 @@ export async function executeRecoveryAgent(
     throw new Error("Viewport size not found");
   }
 
-  let screenshot: string;
+  let screenshotBytes: Buffer;
   try {
-    screenshot = (
-      await page.screenshot({ fullPage: false, timeout: 10000 })
-    ).toString("base64");
+    screenshotBytes = await page.screenshot({
+      fullPage: false,
+      timeout: 10000,
+    });
   } catch (screenshotError) {
     log.warn("Failed to take screenshot for recovery agent, skipping", {
       screenshotError:
@@ -211,31 +213,18 @@ export async function executeRecoveryAgent(
     throw new Error("Failed to take screenshot for recovery agent");
   }
 
+  const analyzer = new VercelAiAnalyzer(model);
   const maxSteps = 3;
   for (let step = 1; step <= maxSteps; step++) {
-    const { object: result } = await generateObject({
-      model,
+    const result = await analyzer.analyze({
       schema: recoveryActionSchema,
-      messages: [
-        {
-          role: "user",
-          content: [
-            {
-              type: "text",
-              text: `You are an expert browser support agent. Your job is to resolve issues when browser automation encounters unexpected website behavior (e.g., popups blocking interaction).
+      prompt: `You are an expert browser support agent. Your job is to resolve issues when browser automation encounters unexpected website behavior (e.g., popups blocking interaction).
 
 Your task: ${instruction}
 
 Viewport: ${viewport.width}x${viewport.height}px. Complete this in as few steps as possible.
 Analyze the screenshot and decide what action to take. If the task is complete or no action is needed, use the "done" action type.`,
-            },
-            {
-              type: "image",
-              image: `data:image/png;base64,${screenshot}`,
-            },
-          ],
-        },
-      ],
+      images: [{ bytes: screenshotBytes }],
       temperature: 0,
     });
 
@@ -253,9 +242,7 @@ Analyze the screenshot and decide what action to take. If the task is complete o
     await delay(2000);
 
     // Take new screenshot for next iteration
-    screenshot = (await page.screenshot({ fullPage: false })).toString(
-      "base64",
-    );
+    screenshotBytes = await page.screenshot({ fullPage: false });
   }
 
   log.info("Recovery agent execution completed");

@@ -4,7 +4,8 @@ import {
   type MinimalLogger,
   defaultLogger,
 } from "../../shared/logger/logger.js";
-import { generateObject, type LanguageModel } from "ai";
+import type { LanguageModel } from "ai";
+import { VercelAiAnalyzer } from "../../shared/analyzer/index.js";
 
 export type ExtractOptions<T extends z.ZodType> = {
   page: Page;
@@ -79,18 +80,11 @@ ${domContent ? `Here is the HTML content for additional context:\n<html>\n${domC
 
 Extract the requested information from the screenshot and return it in the specified format. Be precise and only extract what is visible.`;
 
-  const { object: result } = await generateObject({
-    model,
+  const analyzer = new VercelAiAnalyzer(model);
+  const result = await analyzer.analyze({
     schema,
-    messages: [
-      {
-        role: "user",
-        content: [
-          { type: "text", text: prompt },
-          { type: "image", image: `data:image/png;base64,${screenshot}` },
-        ],
-      },
-    ],
+    prompt,
+    images: [{ bytes: Buffer.from(screenshot, "base64") }],
     temperature: 0,
   });
 
@@ -99,5 +93,5 @@ Extract the requested information from the screenshot and return it in the speci
     instruction: instruction.slice(0, 100),
   });
 
-  return result as z.infer<T>;
+  return result;
 }

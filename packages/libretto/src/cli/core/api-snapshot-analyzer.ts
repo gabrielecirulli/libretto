@@ -8,7 +8,7 @@
 
 import { readFileSync } from "node:fs";
 import type { LoggerApi } from "../../shared/logger/index.js";
-import { generateObject } from "ai";
+import { VercelAiAnalyzer } from "../../shared/analyzer/index.js";
 import { resolveModel } from "./resolve-model.js";
 import {
   InterpretResultSchema,
@@ -66,27 +66,14 @@ export async function runApiInterpret(
   const imageBytes = Buffer.from(imageBase64, "base64");
 
   const model = await resolveModel(selection.model);
+  const analyzer = new VercelAiAnalyzer(model);
 
-  const { object: result } = await generateObject({
-    model,
+  const parsed: InterpretResult = await analyzer.analyze({
+    prompt: promptSelection.prompt,
+    images: [{ bytes: imageBytes, mediaType: imageMimeType }],
     schema: InterpretResultSchema,
-    messages: [
-      {
-        role: "user",
-        content: [
-          { type: "text", text: promptSelection.prompt },
-          {
-            type: "image",
-            image: imageBytes,
-            mediaType: imageMimeType,
-          },
-        ],
-      },
-    ],
     temperature: 0.1,
   });
-
-  const parsed: InterpretResult = InterpretResultSchema.parse(result);
 
   logger.info("api-interpret-success", {
     selectorCount: parsed.selectors.length,

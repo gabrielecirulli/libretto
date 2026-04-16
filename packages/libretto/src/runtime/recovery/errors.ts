@@ -3,7 +3,8 @@ import {
   type MinimalLogger,
   defaultLogger,
 } from "../../shared/logger/logger.js";
-import { generateObject, type LanguageModel } from "ai";
+import type { LanguageModel } from "ai";
+import { VercelAiAnalyzer } from "../../shared/analyzer/index.js";
 import { z } from "zod";
 
 /**
@@ -109,18 +110,11 @@ IMPORTANT:
 
 ${domSnapshot ? `<dom_snapshot>\n${domSnapshot}\n</dom_snapshot>` : ""}`;
 
-  const { object: result } = await generateObject({
-    model,
+  const analyzer = new VercelAiAnalyzer(model);
+  const result = await analyzer.analyze({
     schema: detectSubmissionErrorSchema,
-    messages: [
-      {
-        role: "user",
-        content: [
-          { type: "text", text: prompt },
-          { type: "image", image: `data:image/png;base64,${screenshot}` },
-        ],
-      },
-    ],
+    prompt,
+    images: [{ bytes: Buffer.from(screenshot, "base64") }],
     temperature: 0,
   });
 
