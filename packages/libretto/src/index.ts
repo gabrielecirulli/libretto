@@ -28,6 +28,15 @@ export {
   type SessionStateFile,
 } from "./shared/state/index.js";
 
+// Analyzer
+export {
+  VercelAiAnalyzer,
+  coerceAnalyzer,
+  type Analyzer,
+  type AnalyzerRequest,
+  type AnalyzerImage,
+} from "./shared/analyzer/index.js";
+
 // Recovery
 export { executeRecoveryAgent } from "./runtime/recovery/agent.js";
 export { attemptWithRecovery } from "./runtime/recovery/recovery.js";
