@@ -2,13 +2,21 @@ import { createInterface } from "node:readline";
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   readdirSync,
   rmSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { writeSnapshotModel } from "../core/config.js";
+import {
+  readAnalyzerStrategy,
+  readLibrettoConfig,
+  writeAnalyzerStrategy,
+  writeSnapshotModel,
+  type AnalyzerStrategy,
+} from "../core/config.js";
 import {
   ensureLibrettoSetup,
   LIBRETTO_CONFIG_PATH,
@@ -19,6 +27,11 @@ import {
   DEFAULT_SNAPSHOT_MODELS,
   resolveAiSetupStatus,
 } from "../core/ai-model.js";
+import {
+  defaultStrategyForHarnesses,
+  detectHarnesses,
+  type HarnessDetection,
+} from "../core/harness.js";
 import type { Provider } from "../core/resolve-model.js";
 import { SimpleCLI } from "../framework/simple-cli.js";
 
@@ -426,6 +439,19 @@ function detectAgentDirs(root: string): string[] {
   return dirs;
 }
 
+function listSkillDirs(skillsRoot: string): string[] {
+  return readdirSync(skillsRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .filter((entry) => !entry.name.startsWith("."))
+    .filter((entry) => !entry.name.startsWith("_"))
+    .filter((entry) => entry.name !== "agents")
+    .filter((entry) =>
+      existsSync(join(skillsRoot, entry.name, "SKILL.md")),
+    )
+    .map((entry) => entry.name)
+    .sort();
+}
+
 function copySkills(): void {
   const agentDirs = detectAgentDirs(REPO_ROOT);
 
@@ -448,10 +474,7 @@ function copySkills(): void {
     return;
   }
 
-  const skillNames = readdirSync(skillsRoot, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort();
+  const skillNames = listSkillDirs(skillsRoot);
 
   for (const agentDir of agentDirs) {
     const agentName = basename(agentDir);
@@ -471,12 +494,154 @@ function copySkills(): void {
   }
 }
 
+type SubagentTarget = {
+  sourceDir: string;
+  destDir: string;
+  label: string;
+};
+
+function collectSubagentTargets(
+  skillsRoot: string,
+  harnesses: HarnessDetection[],
+): SubagentTarget[] {
+  const targets: SubagentTarget[] = [];
+  const claudeCodeSource = join(skillsRoot, "agents", "claude-code");
+  const codexSource = join(skillsRoot, "agents", "codex");
+
+  const hasClaudeCode = harnesses.some((h) => h.id === "claude-code");
+  const hasCodex = harnesses.some((h) => h.id === "codex");
+
+  if (hasClaudeCode && existsSync(claudeCodeSource)) {
+    targets.push({
+      sourceDir: claudeCodeSource,
+      destDir: join(REPO_ROOT, ".claude", "agents"),
+      label: ".claude/agents",
+    });
+  }
+
+  if (hasCodex && existsSync(codexSource)) {
+    // Repo-scoped copy lives alongside .agents/skills so repos that use
+    // the universal-agents convention pick it up automatically.
+    targets.push({
+      sourceDir: codexSource,
+      destDir: join(REPO_ROOT, ".agents", "agents"),
+      label: ".agents/agents",
+    });
+    // Codex's primary discovery path for subagents is ~/.codex/agents or
+    // the repo-scoped .codex/agents. The latter is typically gitignored,
+    // so we always write a fresh copy during setup.
+    targets.push({
+      sourceDir: codexSource,
+      destDir: join(REPO_ROOT, ".codex", "agents"),
+      label: ".codex/agents",
+    });
+    const homeCodex = join(homedir(), ".codex", "agents");
+    if (existsSync(join(homedir(), ".codex"))) {
+      targets.push({
+        sourceDir: codexSource,
+        destDir: homeCodex,
+        label: "~/.codex/agents",
+      });
+    }
+  }
+
+  return targets;
+}
+
+function copySubagents(harnesses: HarnessDetection[]): void {
+  if (harnesses.length === 0) return;
+
+  let skillsRoot: string;
+  try {
+    skillsRoot = getPackageSkillsRoot();
+  } catch {
+    return;
+  }
+
+  const targets = collectSubagentTargets(skillsRoot, harnesses);
+  for (const target of targets) {
+    mkdirSync(target.destDir, { recursive: true });
+    const entries = readdirSync(target.sourceDir, { withFileTypes: true });
+    let fileCount = 0;
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      const sourcePath = join(target.sourceDir, entry.name);
+      const destPath = join(target.destDir, entry.name);
+      cpSync(sourcePath, destPath);
+      fileCount += 1;
+    }
+    console.log(`✓ Copied ${fileCount} subagent files to ${target.label}/`);
+  }
+}
+
+function describeHarnesses(harnesses: HarnessDetection[]): string {
+  if (harnesses.length === 0) return "none";
+  return harnesses.map((h) => `${h.id} (${h.reason})`).join(", ");
+}
+
+/**
+ * If a handoff-capable harness is present and the user has not pinned
+ * a strategy yet, record `analyzer.strategy` so the next `snapshot`
+ * call routes through the NEEDS_ANALYSIS protocol by default.
+ *
+ * Returns the strategy that ends up active after this call, or null
+ * when the workspace stays on the API path (either because no harness
+ * was detected, the user has already configured a snapshot model or
+ * strategy, or the existing config is malformed and needs repair via
+ * the provider flow).
+ */
+function configureAnalyzerStrategyForHarnesses(
+  harnesses: HarnessDetection[],
+): AnalyzerStrategy | null {
+  let current: AnalyzerStrategy | null;
+  try {
+    current = readAnalyzerStrategy();
+  } catch {
+    // Invalid config — leave it to the existing repair flow.
+    return null;
+  }
+  if (current) {
+    console.log(`✓ Analyzer strategy already configured: ${current}`);
+    return current;
+  }
+  const chosen = defaultStrategyForHarnesses(harnesses);
+  if (!chosen) return null;
+
+  // Don't clobber a user who already pinned an API provider. They
+  // chose it deliberately; switching them to handoff would surprise
+  // them. The existing status flow will just confirm it's working.
+  try {
+    const config = readLibrettoConfig();
+    if (config.snapshotModel) {
+      console.log(
+        `✓ Existing snapshotModel (${config.snapshotModel}) preserved. Run \`npx libretto ai configure handoff\` to opt into subscription-backed analysis.`,
+      );
+      return null;
+    }
+  } catch {
+    return null;
+  }
+
+  writeAnalyzerStrategy(chosen);
+  console.log(
+    `✓ Analyzer strategy set to ${chosen}. The ${chosen.replace("handoff:", "")} subscription drives snapshot analysis; no provider API key is required.`,
+  );
+  console.log(
+    "  Run `npx libretto ai configure api` later to switch back to direct API calls.",
+  );
+  return chosen;
+}
+
 export const setupInput = SimpleCLI.input({
   positionals: [],
   named: {
     skipBrowsers: SimpleCLI.flag({
       name: "skip-browsers",
       help: "Skip Playwright Chromium installation",
+    }),
+    forceApi: SimpleCLI.flag({
+      name: "force-api",
+      help: "Skip handoff auto-detection and always prompt for a provider API key",
     }),
   },
 });
@@ -496,7 +661,21 @@ export const setupCommand = SimpleCLI.command({
 
     copySkills();
 
-    if (process.stdin.isTTY) {
+    const harnesses = input.forceApi ? [] : detectHarnesses(REPO_ROOT);
+    if (harnesses.length > 0) {
+      console.log(`\nDetected coding agent harness: ${describeHarnesses(harnesses)}`);
+      copySubagents(harnesses);
+    }
+
+    const activeStrategy = input.forceApi
+      ? null
+      : configureAnalyzerStrategyForHarnesses(harnesses);
+
+    if (activeStrategy && activeStrategy !== "api") {
+      console.log(
+        "\n✓ Snapshot analysis will be handed off to the parent coding agent; no provider API key is required.",
+      );
+    } else if (process.stdin.isTTY) {
       await runInteractiveApiSetup();
     } else {
       const ready = printSnapshotApiStatus();

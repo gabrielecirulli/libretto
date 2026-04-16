@@ -15,10 +15,25 @@ import {
   runApiInterpret,
   runHandoffInterpret,
 } from "../core/api-snapshot-analyzer.js";
-import { readSnapshotModel } from "../core/config.js";
+import { readAnalyzerStrategy, readSnapshotModel } from "../core/config.js";
 import { resolveSnapshotApiModelOrThrow } from "../core/ai-model.js";
 
 type SnapshotAnalyzerStrategy = "api" | "handoff";
+
+function resolveSnapshotStrategy(
+  explicit: SnapshotAnalyzerStrategy | undefined,
+  envOverride: string | undefined,
+): SnapshotAnalyzerStrategy {
+  if (explicit) return explicit;
+  if (envOverride) {
+    if (envOverride === "api") return "api";
+    if (envOverride.startsWith("handoff")) return "handoff";
+  }
+  const configured = readAnalyzerStrategy();
+  if (!configured) return "api";
+  if (configured === "api") return "api";
+  return "handoff";
+}
 
 const FALLBACK_SNAPSHOT_VIEWPORT = { width: 1280, height: 800 } as const;
 
@@ -319,7 +334,10 @@ export const snapshotCommand = SimpleCLI.command({
   .input(snapshotInput)
   .use(withRequiredSession())
   .handle(async ({ input, ctx }) => {
-    const strategy: SnapshotAnalyzerStrategy = input.analyzer ?? "api";
+    const strategy = resolveSnapshotStrategy(
+      input.analyzer,
+      process.env.LIBRETTO_ANALYZER,
+    );
     await runSnapshot(
       ctx.session,
       ctx.logger,
