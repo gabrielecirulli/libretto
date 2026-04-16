@@ -18,6 +18,21 @@ export const WindowPositionConfigSchema = z.object({
 });
 export type WindowPositionConfig = z.infer<typeof WindowPositionConfigSchema>;
 
+export const AnalyzerStrategySchema = z.enum([
+  "api",
+  "handoff",
+  "handoff:claude-code",
+  "handoff:codex",
+]);
+export type AnalyzerStrategy = z.infer<typeof AnalyzerStrategySchema>;
+
+export const AnalyzerConfigSchema = z
+  .object({
+    strategy: AnalyzerStrategySchema.optional(),
+  })
+  .passthrough();
+export type AnalyzerConfig = z.infer<typeof AnalyzerConfigSchema>;
+
 export const LibrettoConfigSchema = z
   .object({
     version: z.literal(CURRENT_CONFIG_VERSION),
@@ -26,6 +41,7 @@ export const LibrettoConfigSchema = z
     windowPosition: WindowPositionConfigSchema.optional(),
     provider: z.string().optional(),
     sessionMode: SessionAccessModeSchema.optional(),
+    analyzer: AnalyzerConfigSchema.optional(),
   })
   .passthrough();
 export type LibrettoConfig = z.infer<typeof LibrettoConfigSchema>;
@@ -153,4 +169,35 @@ export function clearSnapshotModel(
     configPath,
   );
   return true;
+}
+
+export function readAnalyzerStrategy(
+  configPath: string = LIBRETTO_CONFIG_PATH,
+): AnalyzerStrategy | null {
+  const config = readLibrettoConfig(configPath);
+  return config.analyzer?.strategy ?? null;
+}
+
+export function writeAnalyzerStrategy(
+  strategy: AnalyzerStrategy,
+  configPath: string = LIBRETTO_CONFIG_PATH,
+): AnalyzerStrategy {
+  let librettoConfig: LibrettoConfig;
+  try {
+    librettoConfig = readLibrettoConfig(configPath);
+  } catch {
+    librettoConfig = { version: CURRENT_CONFIG_VERSION };
+  }
+  writeLibrettoConfig(
+    {
+      ...librettoConfig,
+      version: CURRENT_CONFIG_VERSION,
+      analyzer: {
+        ...(librettoConfig.analyzer ?? {}),
+        strategy,
+      },
+    },
+    configPath,
+  );
+  return strategy;
 }

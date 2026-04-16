@@ -81,7 +81,7 @@ describe("basic CLI subprocess behavior", () => {
   test("setup explains snapshot API env setup when no credentials are configured", async ({
     librettoCli,
   }) => {
-    const result = await librettoCli("setup --skip-browsers", {
+    const result = await librettoCli("setup --skip-browsers --force-api", {
       LIBRETTO_DISABLE_DOTENV: "1",
       OPENAI_API_KEY: "",
       ANTHROPIC_API_KEY: "",
@@ -101,7 +101,7 @@ describe("basic CLI subprocess behavior", () => {
   test("setup reports when snapshot API credentials are already ready", async ({
     librettoCli,
   }) => {
-    const result = await librettoCli("setup --skip-browsers", {
+    const result = await librettoCli("setup --skip-browsers --force-api", {
       LIBRETTO_DISABLE_DOTENV: "1",
       OPENAI_API_KEY: "test-openai-key",
     });
@@ -117,7 +117,7 @@ describe("basic CLI subprocess behavior", () => {
   test("setup auto-pins default model when OPENAI_API_KEY is present", async ({
     librettoCli,
   }) => {
-    const result = await librettoCli("setup --skip-browsers", {
+    const result = await librettoCli("setup --skip-browsers --force-api", {
       LIBRETTO_DISABLE_DOTENV: "1",
       OPENAI_API_KEY: "test-openai-key",
     });
@@ -130,14 +130,14 @@ describe("basic CLI subprocess behavior", () => {
     librettoCli,
   }) => {
     // First run: pins the model
-    const first = await librettoCli("setup --skip-browsers", {
+    const first = await librettoCli("setup --skip-browsers --force-api", {
       LIBRETTO_DISABLE_DOTENV: "1",
       OPENAI_API_KEY: "test-openai-key",
     });
     expect(first.stdout).toContain("Using OpenAI");
 
     // Second run: should show healthy summary, not re-prompt
-    const second = await librettoCli("setup --skip-browsers", {
+    const second = await librettoCli("setup --skip-browsers --force-api", {
       LIBRETTO_DISABLE_DOTENV: "1",
       OPENAI_API_KEY: "test-openai-key",
     });
