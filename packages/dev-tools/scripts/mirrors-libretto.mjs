@@ -12,6 +12,10 @@ import {
 import { dirname, join, relative, resolve } from "node:path";
 
 import { SKILL_MIRRORS } from "../../libretto/scripts/skills-libretto.mjs";
+import {
+  generateSubagents,
+  verifySubagentsUpToDate,
+} from "./gen-subagents.mjs";
 
 const README_TEMPLATE_PATH = "packages/libretto/README.template.md";
 const README_GENERATED_HEADER =
@@ -205,6 +209,7 @@ export function updateLibrettoSkillVersion(skillSource, version) {
 
 export function setLibrettoSkillVersion(repoRoot, version) {
   for (const skillMirror of SKILL_MIRRORS) {
+    if (skillMirror.kind !== "skill") continue;
     const skillPath = resolve(repoRoot, `${skillMirror.source}/SKILL.md`);
     const currentContent = readFileSync(skillPath, "utf8");
     writeFileSync(
@@ -299,6 +304,7 @@ function getSkillVersionIssue(repoRoot) {
     readFileSync(resolve(repoRoot, PACKAGE_JSON_PATH), "utf8"),
   );
   for (const skillMirror of SKILL_MIRRORS) {
+    if (skillMirror.kind !== "skill") continue;
     const skillPath = `${skillMirror.source}/SKILL.md`;
     const skillSource = readFileSync(resolve(repoRoot, skillPath), "utf8");
     const skillVersion = getLibrettoSkillVersion(skillSource);
@@ -363,6 +369,9 @@ export function syncCreateLibrettoVersion(repoRoot) {
 export function compareMirrors(repoRoot) {
   const issues = [];
 
+  const subagentIssues = verifySubagentsUpToDate(repoRoot);
+  issues.push(...subagentIssues);
+
   for (const mirror of MIRRORS) {
     if (mirror.kind === "directory") {
       compareDirectoryMirror(mirror, repoRoot, issues);
@@ -385,6 +394,8 @@ export function compareMirrors(repoRoot) {
 }
 
 export function syncMirrors(repoRoot) {
+  generateSubagents(repoRoot);
+
   for (const mirror of MIRRORS) {
     if (mirror.kind === "directory") {
       const sourceDir = resolve(repoRoot, mirror.source);

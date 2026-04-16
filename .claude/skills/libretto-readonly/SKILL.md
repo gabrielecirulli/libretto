@@ -93,3 +93,14 @@ npx libretto readonly-exec "await scrollBy(0, 500)" --session failed-job-debug
 ```bash
 npx libretto close --session failed-job-debug
 ```
+
+## Handoff Protocol for Analysis
+
+When a Libretto command prints a JSON object with `"status": "needs-analysis"`, the CLI is delegating its LLM step to you instead of calling a provider API. Follow this protocol exactly:
+
+1. Invoke the named subagent (e.g. `libretto-snapshot-analyzer`) via the Task tool (Claude Code) or `/agent` orchestration (Codex). Pass ONLY the file paths from the `files` block — never inline image, DOM, or prompt content.
+2. Wait for the subagent to write its JSON result to `files.resultTarget` and return a short summary line.
+3. Run the continuation command exactly as printed (for example `npx libretto analyze-complete --job-id j-abc`).
+4. The continuation command prints the validated analysis. Use that as the observation; do not re-attach the scratch files to your context.
+
+See `references/handoff-protocol.md` in the interactive libretto skill for the full file layout and debugging tips.
